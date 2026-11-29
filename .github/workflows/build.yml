@@ -22,8 +22,7 @@ jobs:
         with:
           api-level: 33
           arch: x86_64
+          target: google_apis
           script: |
             adb install app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n org.local.applock/.MainActivity
-            sleep 10
-            adb shell pidof org.local.applock
+            python3 tests/smoke.py

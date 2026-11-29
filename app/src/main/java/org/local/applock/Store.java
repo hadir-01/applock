@@ -5,6 +5,11 @@ import android.content.SharedPreferences;
 import android.util.Base64;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.text.DateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import javax.crypto.SecretKeyFactory;
@@ -39,10 +44,27 @@ final class Store {
     void setPassword(String pw) {
         byte[] salt = new byte[16];
         new SecureRandom().nextBytes(salt);
-        p.edit().putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
+        p.edit().putBoolean("pin", pw.matches("[0-9]+"))
+                .putString("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
                 .putString("hash", Base64.encodeToString(hash(pw, salt), Base64.NO_WRAP))
                 .apply();
     }
+
+    /** Time and app name of wrong attempts, newest first. Kept only on the phone. */
+    List<String> failures() {
+        String s = p.getString("log", "");
+        return s.isEmpty() ? new ArrayList<>() : new ArrayList<>(Arrays.asList(s.split("\n")));
+    }
+
+    void addFailure(String app) {
+        List<String> l = failures();
+        l.add(0, DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(new Date())
+                + "  " + app.replace('\n', ' '));
+        if (l.size() > 30) l = l.subList(0, 30);
+        p.edit().putString("log", String.join("\n", l)).apply();
+    }
+
+    void clearFailures() { p.edit().remove("log").apply(); }
 
     long waitSeconds() {
         long left = p.getLong("blockedUntil", 0) - System.currentTimeMillis();

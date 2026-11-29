@@ -8,6 +8,9 @@
 | back on the lock screen | goes home |
 | relock time | follows the setting |
 | screen off then on | asks again |
+| protection switch off | apps open without asking |
+| lock now | locked apps ask again |
+| wrong password | shows in failed attempts |
 | restart the phone | lock still works |
 | incoming call with phone locked | can be answered |
 | open recent apps with that option on | asks first |

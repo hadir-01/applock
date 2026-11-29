@@ -11,6 +11,12 @@ This is an early version. It builds, but it has not been fully tested on a phone
 | lock apps | any app with an icon, including phone and contacts |
 | unlock | fingerprint or password |
 | relock time | immediately, 15 seconds, 1 minute, 5 minutes, or screen off |
+| pause | one switch turns protection off and on |
+| search | find an app by name |
+| lock now | locks everything again at once |
+| failed attempts | time and app of wrong tries, kept on the phone |
+| change password | password or PIN |
+| theme | light blue, follows dark mode |
 | calls | a ringing or active call is not blocked |
 | block uninstall | optional, uses device admin |
 | recent apps lock | experimental |

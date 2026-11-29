@@ -2,16 +2,15 @@ package org.local.applock;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
 import android.hardware.biometrics.BiometricPrompt;
 import android.os.Bundle;
 import android.os.CancellationSignal;
-import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
-import android.widget.Button;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.ImageView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -21,6 +20,7 @@ public class LockActivity extends Activity {
     static final String TARGET = "target";
     private String target;
     private EditText password;
+    private View entry;
     private TextView message;
     private CancellationSignal cancel;
     private boolean promptPending;
@@ -43,57 +43,67 @@ public class LockActivity extends Activity {
     private void build() {
         target = getIntent().getStringExtra(TARGET);
         if (target == null) target = getPackageName();
-        int pad = (int) (24 * getResources().getDisplayMetrics().density);
+        Store store = new Store(this);
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(pad, pad, pad, pad);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(Color.rgb(32, 34, 38));
-        bg.setCornerRadius(pad);
-        card.setBackground(bg);
+        LinearLayout card = Ui.card(this);
+        card.setPadding(Ui.dp(this, 24), Ui.dp(this, 28), Ui.dp(this, 24), Ui.dp(this, 20));
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
 
-        TextView title = new TextView(this);
-        title.setText(label() + " is locked");
-        title.setTextSize(18);
-        title.setTextColor(Color.WHITE);
+        ImageView icon = new ImageView(this);
+        try {
+            icon.setImageDrawable(getPackageManager().getApplicationIcon(target));
+        } catch (Exception e) {
+            icon.setImageResource(R.drawable.icon);
+        }
+        card.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 60)));
+        TextView title = Ui.add(card, Ui.text(this, label(), 20, R.color.text, true), 12);
         title.setGravity(Gravity.CENTER);
-
-        message = new TextView(this);
+        message = Ui.add(card, Ui.text(this, "Locked", 14, R.color.sub, false), 4);
         message.setGravity(Gravity.CENTER);
-        message.setTextColor(Color.LTGRAY);
 
-        password = new EditText(this);
-        password.setHint("Password");
-        password.setTextColor(Color.WHITE);
-        password.setHintTextColor(Color.GRAY);
-        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-
-        Button ok = new Button(this);
-        ok.setText("Unlock");
-        ok.setOnClickListener(v -> {
-            Store s = new Store(this);
-            if (s.check(password.getText().toString())) succeed();
-            else message.setText(s.waitSeconds() > 0
-                    ? "Try again in " + s.waitSeconds() + " s" : "Wrong password");
-            password.setText("");
+        LinearLayout entry = Ui.column(this);
+        password = Ui.add(entry, Ui.field(this, "Password", true, store.flag("pin")), 0);
+        password.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        password.setOnEditorActionListener((v, id, e) -> {
+            if (id != EditorInfo.IME_ACTION_DONE) return false;
+            submit();
+            return true;
         });
+        Ui.add(entry, Ui.button(this, "Unlock", true, this::submit), 10);
+        entry.setVisibility(View.GONE);
+        this.entry = entry;
+        Ui.add(card, entry, 18);
 
-        Button finger = new Button(this);
-        finger.setText("Use fingerprint");
-        finger.setOnClickListener(v -> prompt());
+        Ui.add(card, Ui.button(this, "Use fingerprint", true, this::prompt), 16);
+        Ui.add(card, Ui.button(this, "Use password", false, this::showPassword), 8);
 
-        for (View v : new View[]{title, message, password, ok, finger}) card.addView(v);
-
-        LinearLayout root = new LinearLayout(this);
+        LinearLayout root = Ui.column(this);
         root.setGravity(Gravity.CENTER);
+        int pad = Ui.dp(this, 36);
         root.setPadding(pad, pad, pad, pad);
-        root.setBackgroundColor(Color.rgb(12, 13, 15));
+        root.setBackgroundColor(getColor(R.color.bg));
         root.addView(card, new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
         promptPending = true;
         if (hasWindowFocus()) onWindowFocusChanged(true);
+    }
+
+    private void showPassword() {
+        stopPrompt();
+        entry.setVisibility(View.VISIBLE);
+        password.requestFocus();
+        password.post(() -> getSystemService(InputMethodManager.class).showSoftInput(password, 0));
+    }
+
+    private void submit() {
+        Store s = new Store(this);
+        if (s.check(password.getText().toString())) succeed();
+        else if (s.waitSeconds() > 0) message.setText("Try again in " + s.waitSeconds() + " s");
+        else {
+            s.addFailure(label());
+            message.setText("Wrong password");
+        }
+        password.setText("");
     }
 
     @Override public void onWindowFocusChanged(boolean focus) {
@@ -119,14 +129,19 @@ public class LockActivity extends Activity {
         cancel = new CancellationSignal();
         new BiometricPrompt.Builder(this)
                 .setTitle("Unlock " + label())
-                .setNegativeButton("Use password", getMainExecutor(), (d, w) -> password.requestFocus())
+                .setNegativeButton("Use password", getMainExecutor(), (d, w) -> showPassword())
                 .build()
                 .authenticate(cancel, getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
                         succeed();
                     }
+                    @Override public void onAuthenticationFailed() {
+                        new Store(LockActivity.this).addFailure(label());
+                    }
                     @Override public void onAuthenticationError(int code, CharSequence text) {
-                        if (code != BiometricPrompt.BIOMETRIC_ERROR_CANCELED) message.setText(text);
+                        if (code == BiometricPrompt.BIOMETRIC_ERROR_CANCELED) return;
+                        message.setText(text);
+                        showPassword();
                     }
                 });
     }

@@ -8,24 +8,40 @@ import android.content.Intent;
 import android.content.pm.ResolveInfo;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.InputType;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
-import android.widget.Button;
-import android.widget.CheckBox;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
-import java.util.Map;
-import java.util.TreeMap;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
 
 public class MainActivity extends Activity {
     private static final long[] TIMES = {0, 15_000, 60_000, 300_000, -1};
     private static final String[] NAMES =
             {"Immediately", "After 15 seconds", "After 1 minute", "After 5 minutes", "When screen turns off"};
+
+    private static final class App {
+        String name, pkg;
+        ResolveInfo info;
+    }
+
     private Store store;
-    private boolean authed, asking;
+    private boolean authed, asking, inSettings;
+    private final List<App> all = new ArrayList<>();
+    private final List<App> shown = new ArrayList<>();
+    private String query = "";
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -36,7 +52,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         if (!store.hasPassword()) createPassword();
-        else if (authed) build();
+        else if (authed) refresh();
         else if (!asking) {
             asking = true;
             setContentView(new View(this));
@@ -55,116 +71,277 @@ public class MainActivity extends Activity {
         if (!asking) authed = false;
     }
 
+    @Override public void onBackPressed() {
+        if (authed && inSettings) {
+            inSettings = false;
+            refresh();
+        } else super.onBackPressed();
+    }
+
+    private void refresh() {
+        if (inSettings) showSettings(); else showHome();
+    }
+
+    private LinearLayout page() {
+        LinearLayout l = Ui.column(this);
+        int p = Ui.dp(this, 20);
+        l.setPadding(p, p, p, 0);
+        l.setFitsSystemWindows(false);
+        return l;
+    }
+
     private void createPassword() {
-        LinearLayout l = column();
-        text(l, "Create a password (at least 6 characters). If you forget it, see the README.");
-        EditText a = field(l, "Password");
-        EditText b = field(l, "Repeat password");
-        button(l, "Save", () -> {
-            String s = a.getText().toString();
-            if (s.length() < 6) a.setError("Too short");
-            else if (!s.equals(b.getText().toString())) b.setError("Does not match");
-            else {
-                store.setPassword(s);
-                authed = true;
-                build();
-            }
-        });
+        LinearLayout l = page();
+        Ui.add(l, Ui.text(this, "Welcome", 30, R.color.text, true), 24);
+        Ui.add(l, Ui.text(this, "Create a password or PIN of at least 6 characters.", 15, R.color.sub, false), 6);
+        EditText a = Ui.add(l, Ui.field(this, "Password", true, false), 24);
+        EditText b = Ui.add(l, Ui.field(this, "Repeat password", true, false), 12);
+        Ui.add(l, Ui.button(this, "Save", true, () -> {
+            if (!valid(a, b)) return;
+            store.setPassword(a.getText().toString());
+            authed = true;
+            showHome();
+        }), 20);
         setContentView(l);
     }
 
-    private void build() {
-        LinearLayout l = column();
-        button(l, "1. Enable accessibility service",
+    private boolean valid(EditText a, EditText b) {
+        String s = a.getText().toString();
+        if (s.length() < 6) a.setError("At least 6 characters");
+        else if (!s.equals(b.getText().toString())) b.setError("Does not match");
+        else return true;
+        return false;
+    }
+
+    private boolean serviceOn() {
+        String on = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        return on != null && on.contains(getPackageName() + "/");
+    }
+
+    private void showHome() {
+        loadApps();
+        LinearLayout l = page();
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(Ui.text(this, "App Lock", 30, R.color.text, true), new LinearLayout.LayoutParams(0, -2, 1));
+        top.addView(Ui.button(this, "Lock now", false, () -> {
+            LockService.lockAll();
+            Toast.makeText(this, "All apps locked", Toast.LENGTH_SHORT).show();
+        }));
+        TextView gap = new TextView(this);
+        top.addView(gap, new LinearLayout.LayoutParams(Ui.dp(this, 8), 1));
+        top.addView(Ui.button(this, "Settings", false, () -> {
+            inSettings = true;
+            showSettings();
+        }));
+        Ui.add(l, top, 0);
+
+        // status card
+        LinearLayout status = Ui.card(this);
+        status.setBackground(Ui.round(this, R.color.soft, 22));
+        boolean service = serviceOn();
+        boolean paused = store.flag("paused");
+        String title = !service ? "Setup needed" : paused ? "Protection is off" : "Protection is on";
+        String detail = !service ? "Tap to turn on the accessibility service"
+                : store.locked().size() + " apps locked";
+        if (service) {
+            Switch s = Ui.toggle(this, !paused);
+            s.setText(title);
+            s.setTextSize(18);
+            s.setTextColor(getColor(R.color.text));
+            s.setOnCheckedChangeListener((v, on) -> {
+                store.setFlag("paused", !on);
+                showHome();
+            });
+            Ui.add(status, s, 0);
+        } else {
+            Ui.add(status, Ui.text(this, title, 18, R.color.text, true), 0);
+            status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
+        Ui.add(status, Ui.text(this, detail, 14, R.color.sub, false), 4);
+        Ui.add(l, status, 16);
+
+        EditText search = Ui.add(l, Ui.field(this, "Search apps", false, false), 12);
+        search.setText(query);
+
+        BaseAdapter adapter = new BaseAdapter() {
+            @Override public int getCount() { return shown.size(); }
+            @Override public Object getItem(int i) { return shown.get(i); }
+            @Override public long getItemId(int i) { return i; }
+            @Override public View getView(int i, View old, ViewGroup parent) { return row(shown.get(i)); }
+        };
+        filter();
+        search.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                query = s.toString();
+                filter();
+                adapter.notifyDataSetChanged();
+            }
+        });
+        ListView list = new ListView(this);
+        list.setDivider(null);
+        list.setDividerHeight(Ui.dp(this, 8));
+        list.setVerticalScrollBarEnabled(false);
+        list.setSelector(android.R.color.transparent);
+        list.setAdapter(adapter);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, 0, 1);
+        p.topMargin = Ui.dp(this, 12);
+        l.addView(list, p);
+        setContentView(l);
+        list.requestFocus();
+    }
+
+    private View row(App app) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        int p = Ui.dp(this, 14);
+        r.setPadding(p, p, p, p);
+        r.setBackground(Ui.round(this, R.color.card, 20));
+        ImageView icon = new ImageView(this);
+        icon.setImageDrawable(app.info.loadIcon(getPackageManager()));
+        r.addView(icon, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+        boolean on = store.locked().contains(app.pkg);
+        LinearLayout names = Ui.column(this);
+        names.setPadding(p, 0, p, 0);
+        names.addView(Ui.text(this, app.name, 16, R.color.text, true));
+        TextView state = Ui.text(this, on ? "Locked" : "Not locked", 13, on ? R.color.primary : R.color.sub, false);
+        names.addView(state);
+        r.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
+        Switch s = Ui.toggle(this, on);
+        s.setContentDescription("Lock " + app.name);
+        s.setOnCheckedChangeListener((v, checked) -> {
+            store.setLocked(app.pkg, checked);
+            state.setText(checked ? "Locked" : "Not locked");
+            state.setTextColor(getColor(checked ? R.color.primary : R.color.sub));
+        });
+        r.addView(s);
+        return r;
+    }
+
+    /** Locked apps first, then by name. The order only changes when the screen is rebuilt. */
+    private void loadApps() {
+        all.clear();
+        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        Set<String> seen = new java.util.HashSet<>();
+        for (ResolveInfo info : getPackageManager().queryIntentActivities(launcher, 0)) {
+            App a = new App();
+            a.pkg = info.activityInfo.packageName;
+            if (a.pkg.equals(getPackageName()) || !seen.add(a.pkg)) continue;
+            a.name = info.loadLabel(getPackageManager()).toString();
+            a.info = info;
+            all.add(a);
+        }
+        Set<String> locked = store.locked();
+        all.sort((x, y) -> {
+            int c = Boolean.compare(locked.contains(y.pkg), locked.contains(x.pkg));
+            return c != 0 ? c : x.name.compareToIgnoreCase(y.name);
+        });
+    }
+
+    private void filter() {
+        shown.clear();
+        String q = query.trim().toLowerCase();
+        for (App a : all) if (a.name.toLowerCase().contains(q)) shown.add(a);
+    }
+
+    private void showSettings() {
+        LinearLayout l = page();
+        l.setPadding(l.getPaddingLeft(), l.getPaddingTop(), l.getPaddingRight(), Ui.dp(this, 24));
+        Ui.add(l, Ui.text(this, "Settings", 30, R.color.text, true), 0);
+
+        item(l, "Relock", NAMES[index()], () -> new AlertDialog.Builder(this)
+                .setSingleChoiceItems(NAMES, index(), (d, i) -> {
+                    store.setDuration(TIMES[i]);
+                    d.dismiss();
+                    showSettings();
+                }).show());
+        item(l, "Accessibility service", serviceOn() ? "On" : "Off, tap to turn on",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        item(l, "Change password", "Password or PIN", this::changePassword);
 
         DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
         ComponentName admin = new ComponentName(this, AdminReceiver.class);
-        boolean active = dpm.isAdminActive(admin);
-        button(l, active ? "Allow uninstall (turn off device admin)" : "2. Block uninstall (device admin)", () -> {
+        item(l, "Block uninstall", dpm.isAdminActive(admin) ? "On, tap to turn off" : "Off, tap to turn on", () -> {
             if (dpm.isAdminActive(admin)) {
                 dpm.removeActiveAdmin(admin);
                 store.setFlag("guard", false);
-                getWindow().getDecorView().postDelayed(this::build, 700);
+                getWindow().getDecorView().postDelayed(() -> {
+                    if (authed && inSettings) showSettings();
+                }, 700);
             } else {
                 startActivity(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                         .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin));
             }
         });
+        option(l, "Lock Settings and installer", "Protects the uninstall block", "guard");
+        option(l, "Lock recent apps", "Experimental", "recents");
 
-        Button time = button(l, "Relock: " + NAMES[index()], null);
-        time.setOnClickListener(v -> new AlertDialog.Builder(this)
-                .setSingleChoiceItems(NAMES, index(), (d, i) -> {
-                    store.setDuration(TIMES[i]);
-                    d.dismiss();
-                    build();
-                }).show());
+        List<String> fails = store.failures();
+        item(l, "Failed attempts", fails.isEmpty() ? "None" : fails.size() + " saved, tap to see", () ->
+                new AlertDialog.Builder(this)
+                        .setTitle("Failed attempts")
+                        .setMessage(fails.isEmpty() ? "None" : String.join("\n", fails))
+                        .setPositiveButton("Close", null)
+                        .setNegativeButton("Clear", (d, w) -> {
+                            store.clearFailures();
+                            showSettings();
+                        }).show());
+        item(l, "Last system window", store.lastSystemWindow(), () -> {});
 
-        toggle(l, "Lock Settings and installer (protects the uninstall block)", store.flag("guard"),
-                on -> store.setFlag("guard", on));
-        toggle(l, "Lock Recent apps screen (experimental)", store.flag("recents"),
-                on -> store.setFlag("recents", on));
-        text(l, "Last system window: " + store.lastSystemWindow());
-
-        text(l, "\nLocked apps");
-        Map<String, String> apps = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        for (ResolveInfo r : getPackageManager().queryIntentActivities(launcher, 0)) {
-            String pkg = r.activityInfo.packageName;
-            if (!pkg.equals(getPackageName())) {
-                apps.put(r.loadLabel(getPackageManager()) + "\n" + pkg, pkg);
-            }
-        }
-        for (Map.Entry<String, String> e : apps.entrySet()) {
-            toggle(l, e.getKey(), store.locked().contains(e.getValue()),
-                    on -> store.setLocked(e.getValue(), on));
-        }
         ScrollView scroll = new ScrollView(this);
-        scroll.setFitsSystemWindows(true);
         scroll.addView(l);
         setContentView(scroll);
+    }
+
+    private void item(LinearLayout l, String title, String detail, Runnable action) {
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, title, 16, R.color.text, true));
+        c.addView(Ui.text(this, detail, 13, R.color.sub, false));
+        c.setOnClickListener(v -> action.run());
+        Ui.add(l, c, 10);
+    }
+
+    private void option(LinearLayout l, String title, String detail, String key) {
+        LinearLayout c = Ui.card(this);
+        Switch s = Ui.toggle(this, store.flag(key));
+        s.setText(title);
+        s.setTextSize(16);
+        s.setTextColor(getColor(R.color.text));
+        s.setOnCheckedChangeListener((v, on) -> store.setFlag(key, on));
+        c.addView(s);
+        c.addView(Ui.text(this, detail, 13, R.color.sub, false));
+        Ui.add(l, c, 10);
+    }
+
+    private void changePassword() {
+        LinearLayout l = Ui.column(this);
+        int p = Ui.dp(this, 20);
+        l.setPadding(p, p, p, 0);
+        EditText old = Ui.add(l, Ui.field(this, "Current password", true, false), 0);
+        EditText a = Ui.add(l, Ui.field(this, "New password", true, false), 10);
+        EditText b = Ui.add(l, Ui.field(this, "Repeat new password", true, false), 10);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Change password").setView(l)
+                .setPositiveButton("Save", null).setNegativeButton("Cancel", null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!valid(a, b)) return;
+            if (!store.check(old.getText().toString())) {
+                old.setError(store.waitSeconds() > 0 ? "Wait " + store.waitSeconds() + " s" : "Wrong password");
+                return;
+            }
+            store.setPassword(a.getText().toString());
+            dialog.dismiss();
+            Toast.makeText(this, "Password changed", Toast.LENGTH_SHORT).show();
+        });
     }
 
     private int index() {
         for (int i = 0; i < TIMES.length; i++) if (TIMES[i] == store.duration()) return i;
         return 0;
-    }
-
-    private LinearLayout column() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (20 * getResources().getDisplayMetrics().density);
-        l.setPadding(pad, pad, pad, pad);
-        return l;
-    }
-
-    private void text(LinearLayout l, String s) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        l.addView(t);
-    }
-
-    private EditText field(LinearLayout l, String hint) {
-        EditText e = new EditText(this);
-        e.setHint(hint);
-        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        l.addView(e);
-        return e;
-    }
-
-    private Button button(LinearLayout l, String s, Runnable action) {
-        Button b = new Button(this);
-        b.setText(s);
-        if (action != null) b.setOnClickListener(v -> action.run());
-        l.addView(b);
-        return b;
-    }
-
-    private void toggle(LinearLayout l, String s, boolean on, java.util.function.Consumer<Boolean> change) {
-        CheckBox c = new CheckBox(this);
-        c.setText(s);
-        c.setChecked(on);
-        c.setOnCheckedChangeListener((v, checked) -> change.accept(checked));
-        l.addView(c);
     }
 }

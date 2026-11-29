@@ -63,6 +63,10 @@ public class LockService extends AccessibilityService {
 
     @Override public void onInterrupt() {}
 
+    static void lockAll() {
+        if (instance != null) instance.unlocked.clear();
+    }
+
     static void unlock(String pkg) {
         LockService s = instance;
         if (s == null) return;
@@ -121,6 +125,7 @@ public class LockService extends AccessibilityService {
 
     private boolean needsLock(String pkg) {
         if (pkg.equals(getPackageName())) return false; // MainActivity locks itself
+        if (store.flag("paused")) return false;
         if (RECENTS.equals(pkg)) return store.flag("recents") && !store.locked().isEmpty();
         // Never block a ringing or active call.
         AudioManager audio = getSystemService(AudioManager.class);

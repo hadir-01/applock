@@ -12,8 +12,8 @@
             <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
-    <application android:label="App Lock" android:icon="@android:drawable/ic_lock_lock"
-        android:allowBackup="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+    <application android:label="App Lock" android:icon="@drawable/icon"
+        android:allowBackup="false" android:theme="@style/AppTheme">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
