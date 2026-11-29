@@ -128,7 +128,7 @@ final class LockEngine {
 
     private boolean isKeyboard(String pkg) {
         for (InputMethodInfo i : context.getSystemService(InputMethodManager.class).getEnabledInputMethodList()) {
-            if (i.context.getPackageName().equals(pkg)) return true;
+            if (i.getPackageName().equals(pkg)) return true;
         }
         return false;
     }
