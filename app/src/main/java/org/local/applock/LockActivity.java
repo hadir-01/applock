@@ -115,7 +115,7 @@ public class LockActivity extends Activity {
     }
 
     private String label() {
-        if (LockService.RECENTS.equals(target)) return "Recent apps";
+        if (LockEngine.RECENTS.equals(target)) return "Recent apps";
         try {
             return getPackageManager().getApplicationLabel(
                     getPackageManager().getApplicationInfo(target, 0)).toString();
@@ -152,7 +152,8 @@ public class LockActivity extends Activity {
     }
 
     private void succeed() {
-        LockService.unlock(target);
+        LockEngine.get(this).unlock(target);
+        if (LockEngine.RECENTS.equals(target)) LockService.openRecents();
         setResult(RESULT_OK);
         finish();
     }

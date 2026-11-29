@@ -36,8 +36,21 @@ final class Store {
     boolean flag(String key) { return p.getBoolean(key, false); }
     void setFlag(String key, boolean v) { p.edit().putBoolean(key, v).apply(); }
 
-    String lastSystemWindow() { return p.getString("lastWindow", "none yet"); }
-    void setLastSystemWindow(String s) { p.edit().putString("lastWindow", s).apply(); }
+    boolean usageMode() { return p.getBoolean("usage", false); }
+
+    /** Recent apps lock is on unless the user turns it off. */
+    boolean recents() { return p.getBoolean("recents", true); }
+
+    /** The last few home screen and system windows, to help fix recent apps detection. */
+    String systemWindows() { return p.getString("windows", "none yet"); }
+
+    void addSystemWindow(String w) {
+        String old = p.getString("windows", "");
+        if (old.startsWith(w)) return;
+        String[] lines = (w + "\n" + old).split("\n");
+        p.edit().putString("windows",
+                String.join("\n", Arrays.copyOf(lines, Math.min(lines.length, 8)))).apply();
+    }
 
     boolean hasPassword() { return p.contains("hash"); }
 

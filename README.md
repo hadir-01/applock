@@ -17,6 +17,7 @@ This is an early version. It builds, but it has not been fully tested on a phone
 | failed attempts | time and app of wrong tries, kept on the phone |
 | change password | password or PIN |
 | theme | light blue, follows dark mode |
+| detection | accessibility or usage access |
 | calls | a ringing or active call is not blocked |
 | block uninstall | optional, uses device admin |
 | recent apps lock | experimental |

@@ -78,6 +78,7 @@ public class MainActivity extends Activity {
     }
 
     private void refresh() {
+        MonitorService.sync(this);
         if (inSettings) showSettings(); else showHome();
     }
 
@@ -112,6 +113,32 @@ public class MainActivity extends Activity {
         return false;
     }
 
+    private boolean ready() {
+        return store.usageMode() ? MonitorService.ready(this) : serviceOn();
+    }
+
+    private void openSetup() {
+        if (!store.usageMode()) {
+            startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        } else if (!MonitorService.usageAllowed(this)) {
+            startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
+        } else {
+            startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        }
+    }
+
+    private void chooseMethod() {
+        String[] names = {"Accessibility (faster, can lock recent apps)",
+                "Usage access (no accessibility, cannot lock recent apps)"};
+        new AlertDialog.Builder(this).setTitle("Detection method")
+                .setSingleChoiceItems(names, store.usageMode() ? 1 : 0, (d, i) -> {
+                    store.setFlag("usage", i == 1);
+                    d.dismiss();
+                    refresh();
+                }).show();
+    }
+
     private boolean serviceOn() {
         String on = Settings.Secure.getString(getContentResolver(),
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
@@ -126,7 +153,7 @@ public class MainActivity extends Activity {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(Ui.text(this, "App Lock", 30, R.color.text, true), new LinearLayout.LayoutParams(0, -2, 1));
         top.addView(Ui.button(this, "Lock now", false, () -> {
-            LockService.lockAll();
+            LockEngine.get(this).lockAll();
             Toast.makeText(this, "All apps locked", Toast.LENGTH_SHORT).show();
         }));
         TextView gap = new TextView(this);
@@ -140,10 +167,11 @@ public class MainActivity extends Activity {
         // status card
         LinearLayout status = Ui.card(this);
         status.setBackground(Ui.round(this, R.color.soft, 22));
-        boolean service = serviceOn();
+        boolean service = ready();
         boolean paused = store.flag("paused");
         String title = !service ? "Setup needed" : paused ? "Protection is off" : "Protection is on";
-        String detail = !service ? "Tap to turn on the accessibility service"
+        String detail = !service ? store.usageMode() ? "Tap to allow usage access and display over other apps"
+                : "Tap to turn on the accessibility service"
                 : store.locked().size() + " apps locked";
         if (service) {
             Switch s = Ui.toggle(this, !paused);
@@ -157,7 +185,7 @@ public class MainActivity extends Activity {
             Ui.add(status, s, 0);
         } else {
             Ui.add(status, Ui.text(this, title, 18, R.color.text, true), 0);
-            status.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+            status.setOnClickListener(v -> openSetup());
         }
         Ui.add(status, Ui.text(this, detail, 14, R.color.sub, false), 4);
         Ui.add(l, status, 16);
@@ -254,8 +282,17 @@ public class MainActivity extends Activity {
         Ui.add(l, Ui.text(this, "Settings", 30, R.color.text, true), 0);
 
         item(l, "Unlock timer", timeName(store.duration()), this::chooseTime);
-        item(l, "Accessibility service", serviceOn() ? "On" : "Off, tap to turn on",
-                () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        item(l, "Detection method", store.usageMode() ? "Usage access" : "Accessibility", this::chooseMethod);
+        if (store.usageMode()) {
+            item(l, "Usage access", MonitorService.usageAllowed(this) ? "Allowed" : "Tap to allow",
+                    () -> startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)));
+            item(l, "Display over other apps", Settings.canDrawOverlays(this) ? "Allowed" : "Tap to allow",
+                    () -> startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + getPackageName()))));
+        } else {
+            item(l, "Accessibility service", serviceOn() ? "On" : "Off, tap to turn on",
+                    () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        }
         item(l, "Change password", "Password or PIN", this::changePassword);
 
         DevicePolicyManager dpm = getSystemService(DevicePolicyManager.class);
@@ -273,7 +310,9 @@ public class MainActivity extends Activity {
             }
         });
         option(l, "Lock Settings and installer", "Protects the uninstall block", "guard");
-        option(l, "Lock recent apps", "Experimental", "recents");
+        if (!store.usageMode()) {
+            option(l, "Lock recent apps", "Asks before previews are shown. Experimental", "recents");
+        }
 
         List<String> fails = store.failures();
         item(l, "Failed attempts", fails.isEmpty() ? "None" : fails.size() + " saved, tap to see", () ->
@@ -285,7 +324,7 @@ public class MainActivity extends Activity {
                             store.clearFailures();
                             showSettings();
                         }).show());
-        item(l, "Last system window", store.lastSystemWindow(), () -> {});
+        item(l, "Last system windows", store.systemWindows(), () -> {});
 
         ScrollView scroll = new ScrollView(this);
         scroll.addView(l);
@@ -302,7 +341,7 @@ public class MainActivity extends Activity {
 
     private void option(LinearLayout l, String title, String detail, String key) {
         LinearLayout c = Ui.card(this);
-        Switch s = Ui.toggle(this, store.flag(key));
+        Switch s = Ui.toggle(this, key.equals("recents") ? store.recents() : store.flag(key));
         s.setText(title);
         s.setTextSize(16);
         s.setTextColor(getColor(R.color.text));

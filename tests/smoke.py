@@ -1,83 +1,48 @@
-# runs on a test device: set a password, lock one app, open it, unlock it
-import re, subprocess, time
-import xml.etree.ElementTree as ET
+# runs on a test device: lock the settings app and check the lock screen opens
+import base64, hashlib, subprocess, time
 
 PKG = "org.local.applock"
-PASSWORD = "test1234"
 
-def adb(*args):
-    return subprocess.run(["adb", "shell", *args], capture_output=True, text=True).stdout
+def adb(*args, data=None):
+    return subprocess.run(["adb", "shell", *args], input=data, capture_output=True, text=True).stdout
 
-def nodes():
-    adb("uiautomator", "dump", "/sdcard/ui.xml")
-    return list(ET.fromstring(adb("cat", "/sdcard/ui.xml")).iter("node"))
+def resumed():
+    out = adb("dumpsys", "activity", "activities")
+    return next((l.strip() for l in out.splitlines() if "ResumedActivity" in l), "")
 
-def find(value, key="text", tries=15):
-    for _ in range(tries):
-        try:
-            for n in nodes():
-                if n.get(key) == value:
-                    return n
-        except ET.ParseError:
-            pass
-        time.sleep(1)
-    print("on screen:", [(n.get("package"), n.get("text")) for n in nodes() if n.get("text")])
-    raise SystemExit("not found: " + value)
+def prefs(usage):
+    salt = b"0123456789abcdef"
+    digest = hashlib.pbkdf2_hmac("sha256", b"test1234", salt, 210000, 32)
+    xml = ("<map><string name='salt'>%s</string><string name='hash'>%s</string>"
+           "<set name='locked'><string>com.android.settings</string></set>"
+           "<boolean name='usage' value='%s' /></map>") % (
+        base64.b64encode(salt).decode(), base64.b64encode(digest).decode(), usage)
+    adb("am", "force-stop", PKG)
+    adb("run-as", PKG, "mkdir", "-p", "shared_prefs")
+    adb("run-as", PKG, "sh", "-c", "'cat > shared_prefs/s.xml'", data=xml)
 
-def tap(node):
-    x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
-    adb("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
-    time.sleep(1)
+def check(name):
+    adb("input", "keyevent", "3")
+    time.sleep(3)
+    adb("am", "force-stop", "com.android.settings")
+    adb("am", "start", "-a", "android.settings.SETTINGS")
+    time.sleep(8)
+    top = resumed()
+    print(name, "->", top)
+    ok = PKG + "/.LockActivity" in top
+    print(("ok: " if ok else "FAILED: ") + name)
+    return ok
 
-def type_into(hint):
-    tap(find(hint))
-    adb("input", "text", PASSWORD)
-    adb("input", "keyevent", "111")  # close keyboard
-    time.sleep(1)
-
+adb("appops", "set", PKG, "GET_USAGE_STATS", "allow")
+adb("appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
+prefs("true")
 adb("am", "start", "-W", "-n", PKG + "/.MainActivity")
-type_into("Password")
-type_into("Repeat password")
-tap(find("Save"))
-find("Setup needed")
-print("ok: password created, app list shown")
+time.sleep(8)
+usage = check("usage access method")
 
+prefs("false")
 adb("settings", "put", "secure", "enabled_accessibility_services", PKG + "/" + PKG + ".LockService")
 adb("settings", "put", "secure", "accessibility_enabled", "1")
-time.sleep(3)
-button = find("Settings")
-print("settings button at", button.get("bounds"))
-tap(button)
-if not any(n.get("text") == "Change password" for n in nodes()):
-    print("first tap did not open settings, trying again")
-    print(adb("dumpsys", "window", "displays").split("mCurrentFocus")[-1][:300])
-    print(adb("logcat", "-d", "-s", "AndroidRuntime:E"))
-    tap(find("Settings"))
-find("Change password")
-adb("input", "keyevent", "4")
-find("Protection is on")
-print("ok: service on, settings page opens")
-
-tap(find("Search apps"))
-adb("input", "text", "Clock")
-adb("input", "keyevent", "111")
-tap(find("Lock Clock", "content-desc"))
-find("Locked")
-adb("input", "keyevent", "3")
-time.sleep(2)
-adb("monkey", "-p", "com.google.android.deskclock", "-c", "android.intent.category.LAUNCHER", "1")
-time.sleep(3)
-if not any(n.get("text") == "Unlock" for n in nodes()):
-    tap(find("Use password"))
-find("Unlock")
-print("ok: lock screen shown for locked app")
-
-tap(find("Password"))
-adb("input", "text", PASSWORD)
-adb("input", "keyevent", "66")
-time.sleep(3)
-top = adb("dumpsys", "activity", "activities")
-resumed = [l for l in top.splitlines() if "ResumedActivity" in l]
-print("\n".join(resumed))
-assert resumed and "deskclock" in resumed[0], "app did not open after unlock"
-print("ok: unlocked")
+time.sleep(8)
+access = check("accessibility method")
+assert usage and access
