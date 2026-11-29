@@ -45,7 +45,7 @@ adb("settings", "put", "secure", "enabled_accessibility_services", PKG + "/" + P
 adb("settings", "put", "secure", "accessibility_enabled", "1")
 time.sleep(3)
 tap(find("Settings"))
-find("Relock")
+find("Change password")
 adb("input", "keyevent", "4")
 find("Protection is on")
 print("ok: service on, settings page opens")

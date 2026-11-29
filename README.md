@@ -10,7 +10,7 @@ This is an early version. It builds, but it has not been fully tested on a phone
 |---|---|
 | lock apps | any app with an icon, including phone and contacts |
 | unlock | fingerprint or password |
-| relock time | immediately, 15 seconds, 1 minute, 5 minutes, or screen off |
+| unlock timer | every time, 15 seconds to 30 minutes, custom, or screen off |
 | pause | one switch turns protection off and on |
 | search | find an app by name |
 | lock now | locks everything again at once |

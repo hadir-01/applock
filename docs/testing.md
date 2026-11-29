@@ -6,7 +6,7 @@
 |---|---|
 | fingerprint and password | both unlock |
 | back on the lock screen | goes home |
-| relock time | follows the setting |
+| unlock timer | asks again only after the chosen time |
 | screen off then on | asks again |
 | protection switch off | apps open without asking |
 | lock now | locked apps ask again |

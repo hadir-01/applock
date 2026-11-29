@@ -28,9 +28,8 @@ import java.util.List;
 import java.util.Set;
 
 public class MainActivity extends Activity {
-    private static final long[] TIMES = {0, 15_000, 60_000, 300_000, -1};
-    private static final String[] NAMES =
-            {"Immediately", "After 15 seconds", "After 1 minute", "After 5 minutes", "When screen turns off"};
+    private static final long[] TIMES =
+            {0, 15_000, 30_000, 60_000, 300_000, 600_000, 1_800_000, -1};
 
     private static final class App {
         String name, pkg;
@@ -162,6 +161,7 @@ public class MainActivity extends Activity {
         }
         Ui.add(status, Ui.text(this, detail, 14, R.color.sub, false), 4);
         Ui.add(l, status, 16);
+        item(l, "Unlock timer", timeName(store.duration()), this::chooseTime);
 
         EditText search = Ui.add(l, Ui.field(this, "Search apps", false, false), 12);
         search.setText(query);
@@ -253,12 +253,7 @@ public class MainActivity extends Activity {
         l.setPadding(l.getPaddingLeft(), l.getPaddingTop(), l.getPaddingRight(), Ui.dp(this, 24));
         Ui.add(l, Ui.text(this, "Settings", 30, R.color.text, true), 0);
 
-        item(l, "Relock", NAMES[index()], () -> new AlertDialog.Builder(this)
-                .setSingleChoiceItems(NAMES, index(), (d, i) -> {
-                    store.setDuration(TIMES[i]);
-                    d.dismiss();
-                    showSettings();
-                }).show());
+        item(l, "Unlock timer", timeName(store.duration()), this::chooseTime);
         item(l, "Accessibility service", serviceOn() ? "On" : "Off, tap to turn on",
                 () -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
         item(l, "Change password", "Password or PIN", this::changePassword);
@@ -340,8 +335,51 @@ public class MainActivity extends Activity {
         });
     }
 
-    private int index() {
-        for (int i = 0; i < TIMES.length; i++) if (TIMES[i] == store.duration()) return i;
-        return 0;
+    private static String timeName(long ms) {
+        if (ms < 0) return "Until the screen turns off";
+        if (ms == 0) return "Ask every time";
+        if (ms < 60_000) return ms / 1000 + " seconds after leaving the app";
+        long m = ms / 60_000;
+        return m + (m == 1 ? " minute" : " minutes") + " after leaving the app";
+    }
+
+    private void chooseTime() {
+        String[] names = new String[TIMES.length + 1];
+        int selected = TIMES.length;
+        for (int i = 0; i < TIMES.length; i++) {
+            names[i] = timeName(TIMES[i]);
+            if (TIMES[i] == store.duration()) selected = i;
+        }
+        names[TIMES.length] = "Custom";
+        new AlertDialog.Builder(this).setTitle("Unlock timer")
+                .setSingleChoiceItems(names, selected, (d, i) -> {
+                    d.dismiss();
+                    if (i == TIMES.length) customTime();
+                    else saveTime(TIMES[i]);
+                }).show();
+    }
+
+    private void customTime() {
+        EditText minutes = Ui.field(this, "Minutes (1 to 720)", false, false);
+        minutes.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        new AlertDialog.Builder(this).setTitle("Custom timer").setView(minutes)
+                .setPositiveButton("Save", (d, w) -> {
+                    try {
+                        int m = Integer.parseInt(minutes.getText().toString());
+                        if (m >= 1 && m <= 720) {
+                            saveTime(m * 60_000L);
+                            return;
+                        }
+                    } catch (NumberFormatException ignored) {
+                        // empty or too large, handled below
+                    }
+                    Toast.makeText(this, "Enter 1 to 720", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private void saveTime(long ms) {
+        store.setDuration(ms);
+        refresh();
     }
 }
