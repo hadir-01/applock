@@ -21,6 +21,7 @@ def find(value, key="text", tries=15):
         except ET.ParseError:
             pass
         time.sleep(1)
+    print("on screen:", [(n.get("package"), n.get("text")) for n in nodes() if n.get("text")])
     raise SystemExit("not found: " + value)
 
 def tap(node):
