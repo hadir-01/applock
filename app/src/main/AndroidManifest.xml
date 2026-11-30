@@ -27,7 +27,7 @@
         </activity>
         <activity android:name=".LockActivity" android:exported="false"
             android:excludeFromRecents="true" android:taskAffinity="org.local.applock.lock"
-            android:launchMode="singleTask" />
+            android:launchMode="singleTask" android:theme="@style/LockTheme" />
         <activity android:name=".SelfLockActivity" android:exported="false" />
         <service android:name=".LockService" android:exported="true"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

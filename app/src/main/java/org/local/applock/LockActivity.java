@@ -28,13 +28,28 @@ public class LockActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        overridePendingTransition(0, 0);
         build();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // remove the cover after the first frame of this screen is drawn
+        getWindow().getDecorView().post(() -> LockEngine.get(this).hideCover());
+    }
+
+    @Override public void finish() {
+        super.finish();
+        overridePendingTransition(0, 0);
     }
 
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String next = i.getStringExtra(TARGET);
-        if (next != null && next.equals(target)) return; // already asking for this app
+        if (next != null && next.equals(target)) { // already asking for this app
+            LockEngine.get(this).hideCover();
+            return;
+        }
         setIntent(i);
         stopPrompt();
         build();

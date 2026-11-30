@@ -1,6 +1,13 @@
 package org.local.applock;
 
 import android.content.BroadcastReceiver;
+import java.util.Set;
+import java.util.HashSet;
+import android.view.WindowManager;
+import android.view.View;
+import android.os.Looper;
+import android.os.Handler;
+import android.graphics.PixelFormat;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -38,6 +45,12 @@ final class LockEngine {
     private String current = "";
     private long recentsUntil;
     private boolean recentsOpen;
+    private final Set<String> keyboards = new HashSet<>();
+    private String home = "";
+    private long lookedUp;
+    private View cover;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable uncover = this::hideCover;
 
     private LockEngine(Context c) {
         context = c;
@@ -68,14 +81,15 @@ final class LockEngine {
         if (!store.hasPassword()) return;
         if (cls.startsWith("android.widget.")) return; // toasts and popups
 
+        lookUp();
         boolean systemUi = pkg.equals("com.android.systemui");
-        if (systemUi || pkg.equals(homePackage())) {
+        if (systemUi || pkg.equals(home)) {
             store.addSystemWindow(pkg + " / " + cls);
             String name = cls.toLowerCase(Locale.ROOT);
             if (name.contains("recent") || name.contains("overview")) pkg = RECENTS;
             else if (systemUi) return; // notification shade, fingerprint dialog
         }
-        if (pkg.equals("android") || isKeyboard(pkg)) return;
+        if (pkg.equals("android") || keyboards.contains(pkg)) return;
         if (pkg.equals(context.getPackageName()) && !cls.endsWith("MainActivity")) return;
 
         if (!pkg.equals(current)) {
@@ -102,6 +116,7 @@ final class LockEngine {
     }
 
     private void showLock(String pkg) {
+        showCover();
         (launcher != null ? launcher : context).startActivity(new Intent(context, LockActivity.class)
                 .putExtra(LockActivity.TARGET, pkg)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
@@ -120,16 +135,44 @@ final class LockEngine {
         return store.locked().contains(pkg) || (store.flag("guard") && GUARDED.contains(pkg));
     }
 
-    private String homePackage() {
-        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
-        ResolveInfo r = context.getPackageManager().resolveActivity(home, 0);
-        return r == null ? "" : r.activityInfo.packageName;
+    /** Refreshed every 30 seconds so a new launcher or keyboard is still noticed. */
+    private void lookUp() {
+        long now = SystemClock.elapsedRealtime();
+        if (lookedUp != 0 && now - lookedUp < 30_000) return;
+        lookedUp = now;
+        Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        ResolveInfo r = context.getPackageManager().resolveActivity(i, 0);
+        home = r == null ? "" : r.activityInfo.packageName;
+        keyboards.clear();
+        for (InputMethodInfo k : context.getSystemService(InputMethodManager.class).getEnabledInputMethodList()) {
+            keyboards.add(k.getPackageName());
+        }
     }
 
-    private boolean isKeyboard(String pkg) {
-        for (InputMethodInfo i : context.getSystemService(InputMethodManager.class).getEnabledInputMethodList()) {
-            if (i.getPackageName().equals(pkg)) return true;
+    /** A plain layer shown at once, so the app is hidden while the lock screen opens. */
+    private void showCover() {
+        if (launcher == null || cover != null) return;
+        View v = new View(launcher);
+        v.setBackgroundColor(context.getColor(R.color.bg));
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(-1, -1,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.OPAQUE);
+        launcher.getSystemService(WindowManager.class).addView(v, p);
+        cover = v;
+        // never leave the screen covered if the lock screen fails to open
+        handler.postDelayed(uncover, 1200);
+    }
+
+    void hideCover() {
+        handler.removeCallbacks(uncover);
+        if (cover == null) return;
+        try {
+            cover.getContext().getSystemService(WindowManager.class).removeView(cover);
+        } catch (IllegalArgumentException ignored) {
+            // already gone with the service
         }
-        return false;
+        cover = null;
     }
 }

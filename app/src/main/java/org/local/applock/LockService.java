@@ -16,6 +16,7 @@ public class LockService extends AccessibilityService {
     @Override public void onDestroy() {
         if (instance == this) {
             instance = null;
+            LockEngine.get(this).hideCover();
             LockEngine.get(this).launcher = null;
         }
         super.onDestroy();

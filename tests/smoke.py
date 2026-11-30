@@ -31,8 +31,18 @@ def check(name):
     print(name, "->", top)
     ok = PKG + "/.LockActivity" in top
     print(("ok: " if ok else "FAILED: ") + name)
+    for line in adb("logcat", "-d").splitlines():
+        if "Displayed " + PKG + "/.LockActivity" in line:
+            print("timing " + line.split("Displayed ")[1])
+        elif not ok and (PKG in line or "AndroidRuntime" in line):
+            print("log " + line[-250:])
+    if not ok:
+        print("prefs " + adb("run-as", PKG, "cat", "shared_prefs/s.xml"))
+        print("service " + " ".join(l.strip() for l in adb("dumpsys", "accessibility").splitlines() if "ervice" in l)[:600])
+    adb("logcat", "-c")
     return ok
 
+adb("logcat", "-c")
 adb("appops", "set", PKG, "GET_USAGE_STATS", "allow")
 adb("appops", "set", PKG, "SYSTEM_ALERT_WINDOW", "allow")
 prefs("true")

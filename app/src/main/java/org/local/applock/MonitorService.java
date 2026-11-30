@@ -26,7 +26,7 @@ public class MonitorService extends Service {
         @Override public void run() {
             long now = System.currentTimeMillis();
             if (getSystemService(PowerManager.class).isInteractive()) read(now);
-            handler.postDelayed(this, 300);
+            handler.postDelayed(this, 150);
         }
     };
 

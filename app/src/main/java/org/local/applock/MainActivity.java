@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        MonitorService.sync(this);
         if (!store.hasPassword()) createPassword();
         else if (authed) refresh();
         else if (!asking) {
