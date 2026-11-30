@@ -45,6 +45,8 @@ final class LockEngine {
     private String current = "";
     private long recentsUntil;
     private boolean recentsOpen;
+    private String home;
+    private final java.util.Set<String> keyboards = new java.util.HashSet<>();
     private String home = "";
     private final Set<String> keyboards = new HashSet<>();
     private long lookedUp;
@@ -62,6 +64,8 @@ final class LockEngine {
                 if (Intent.ACTION_SCREEN_OFF.equals(i.getAction())) {
                     unlocked.clear();
                     recentsOpen = false;
+                    home = null; // read the launcher and keyboards again next time
+                    keyboards.clear();
                 } else if (!current.isEmpty() && !RECENTS.equals(current)
                         && !unlocked.containsKey(current) && needsLock(current)) {
                     showLock(current);
