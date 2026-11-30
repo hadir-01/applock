@@ -48,9 +48,6 @@ final class LockEngine {
     private String home = "";
     private final Set<String> keyboards = new HashSet<>();
     private long lookedUp;
-    private final Set<String> keyboards = new HashSet<>();
-    private String home = "";
-    private long lookedUp;
     private View cover;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable uncover = this::hideCover;
