@@ -45,6 +45,9 @@ final class LockEngine {
     private String current = "";
     private long recentsUntil;
     private boolean recentsOpen;
+    private String home = "";
+    private final Set<String> keyboards = new HashSet<>();
+    private long lookedUp;
     private final Set<String> keyboards = new HashSet<>();
     private String home = "";
     private long lookedUp;
