@@ -45,6 +45,7 @@ final class LockEngine {
     private String current = "";
     private long recentsUntil;
     private boolean recentsOpen;
+    private long recentsAsked;
     private String home = "";
     private final Set<String> keyboards = new HashSet<>();
     private long lookedUp;
@@ -99,7 +100,11 @@ final class LockEngine {
         }
         if (RECENTS.equals(pkg)) {
             if (SystemClock.elapsedRealtime() < recentsUntil) recentsOpen = true;
-            if (!recentsOpen && needsLock(pkg)) showLock(pkg);
+            long now = SystemClock.elapsedRealtime();
+            if (!recentsOpen && now - recentsAsked > 1500 && needsLock(pkg)) {
+                recentsAsked = now; // one request, even if several events arrive
+                showLock(pkg);
+            }
             return;
         }
         recentsOpen = false;
@@ -115,6 +120,13 @@ final class LockEngine {
         unlocked.remove(pkg);
         showLock(pkg);
     }
+
+    String homePackage() {
+        lookUp();
+        return home;
+    }
+
+    boolean onRecents() { return RECENTS.equals(current); }
 
     private void showLock(String pkg) {
         showCover();

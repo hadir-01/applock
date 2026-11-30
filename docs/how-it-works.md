@@ -1,6 +1,6 @@
 # how it works
 
-An accessibility service gets an event when the window changes. It does not read screen content. If the new app is in the locked list, a lock screen opens on top of it.
+An accessibility service gets an event when the window changes. To know when recent apps is open it looks for the Close all button on the home screen app. It does not look at the content of other apps, and nothing is saved or sent. If the new app is in the locked list, a lock screen opens on top of it.
 
 Each app is unlocked separately. The time you left an app is kept in memory and compared with the unlock timer. Turning the screen off locks everything again.
 
